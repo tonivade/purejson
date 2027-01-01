@@ -23,6 +23,12 @@ import com.github.tonivade.purefun.monad.IO;
 import com.github.tonivade.purefun.monad.IOOf;
 import com.github.tonivade.purefun.typeclasses.Instances;
 import com.google.gson.GsonBuilder;
+import com.jsoniter.JsonIterator;
+import com.jsoniter.output.JsonStream;
+import com.jsoniter.spi.Decoder;
+import com.jsoniter.spi.JsoniterSpi;
+import com.jsoniter.spi.TypeLiteral;
+import java.io.IOException;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
@@ -34,6 +40,26 @@ import org.junit.jupiter.api.Test;
 class PureJsonPerformanceTest {
 
   private static record Value(Integer id, String name) {}
+
+  static {
+    JsoniterSpi.registerTypeDecoder(Value.class, new Decoder() {
+      @Override
+      public Object decode(JsonIterator iter) throws IOException {
+        Integer id = null;
+        String name = null;
+        for (String field = iter.readObject(); field != null; field = iter.readObject()) {
+          if ("id".equals(field)) {
+            id = iter.readInt();
+          } else if ("name".equals(field)) {
+            name = iter.readString();
+          } else {
+            iter.skip();
+          }
+        }
+        return new Value(id, name);
+      }
+    });
+  }
 
   private static final class Pojo {
 
@@ -84,6 +110,7 @@ class PureJsonPerformanceTest {
     var builder = new PureJson<>(builderValueAdapter());
     var adhoc = new PureJson<>(adhocValueAdapter());
     var gson = new GsonBuilder().create();
+    var jsoniterType = new TypeLiteral<List<Value>>() { };
 
     int times = 5000;
     int warmup = 50;
@@ -91,8 +118,9 @@ class PureJsonPerformanceTest {
     var builderStats = ioPerfCase("builder", parseTask(string -> builder.fromJson(string))).warmup(warmup).run(times);
     var annotationStats = ioPerfCase("annontation", parseTask(string -> adhoc.fromJson(string))).warmup(warmup).run(times);
     var gsonStats = ioPerfCase("gson", parseTask(string -> gson.fromJson(string, listOfValues))).warmup(warmup).run(times);
+    var jsoniterStats = ioPerfCase("jsoniter", parseTask(string -> JsonIterator.deserialize(string, jsoniterType))).warmup(warmup).run(times);
 
-    runPerf("parse record", listOf(reflectionStats, builderStats, annotationStats, gsonStats));
+    runPerf("parse record", listOf(reflectionStats, builderStats, annotationStats, gsonStats, jsoniterStats));
   }
 
   @Test
@@ -102,6 +130,7 @@ class PureJsonPerformanceTest {
     var builder = new PureJson<>(builderPojoAdapter());
     var adhoc = new PureJson<>(adhocPojoAdapter());
     var gson = new GsonBuilder().create();
+    var jsoniterType = new TypeLiteral<List<Pojo>>() { };
 
     int times = 5000;
     int warmup = 50;
@@ -109,8 +138,9 @@ class PureJsonPerformanceTest {
     var builderStats = ioPerfCase("builder", parseTask(string -> builder.fromJson(string))).warmup(warmup).run(times);
     var annotationStats = ioPerfCase("annontation", parseTask(string -> adhoc.fromJson(string))).warmup(warmup).run(times);
     var gsonStats = ioPerfCase("gson", parseTask(string -> gson.fromJson(string, listOfPojos))).warmup(warmup).run(times);
+    var jsoniterStats = ioPerfCase("jsoniter", parseTask(string -> JsonIterator.deserialize(string, jsoniterType))).warmup(warmup).run(times);
 
-    runPerf("parse pojo", listOf(reflectionStats, builderStats, annotationStats, gsonStats));
+    runPerf("parse pojo", listOf(reflectionStats, builderStats, annotationStats, gsonStats, jsoniterStats));
   }
 
   @Test
@@ -128,8 +158,9 @@ class PureJsonPerformanceTest {
     var builderStats = ioPerfCase("builder", serializeTask(supplier, value -> builder.toString(value))).warmup(warmup).run(times);
     var annotationStats = ioPerfCase("annontation", serializeTask(supplier, value -> adhoc.toString(value))).warmup(warmup).run(times);
     var gsonStats = ioPerfCase("gson", serializeTask(supplier, value -> gson.toJson(value, listOfValues))).warmup(warmup).run(times);
+    var jsoniterStats = ioPerfCase("jsoniter", serializeTask(supplier, value -> JsonStream.serialize(value))).warmup(warmup).run(times);
 
-    runPerf("serialize record", listOf(reflectionStats, builderStats, annotationStats, gsonStats));
+    runPerf("serialize record", listOf(reflectionStats, builderStats, annotationStats, gsonStats, jsoniterStats));
   }
 
   @Test
@@ -147,8 +178,9 @@ class PureJsonPerformanceTest {
     var builderStats = ioPerfCase("builder", serializeTask(supplier, value -> builder.toString(value))).warmup(warmup).run(times);
     var annotationStats = ioPerfCase("annontation", serializeTask(supplier, value -> adhoc.toString(value))).warmup(warmup).run(times);
     var gsonStats = ioPerfCase("gson", serializeTask(supplier, value -> gson.toJson(value, listOfPojos))).warmup(warmup).run(times);
+    var jsoniterStats = ioPerfCase("jsoniter", serializeTask(supplier, value -> JsonStream.serialize(value))).warmup(warmup).run(times);
 
-    runPerf("serialize pojo", listOf(reflectionStats, builderStats, annotationStats, gsonStats));
+    runPerf("serialize pojo", listOf(reflectionStats, builderStats, annotationStats, gsonStats, jsoniterStats));
   }
 
   private void runPerf(String name, Sequence<IO<Stats>> stats) {

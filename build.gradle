@@ -112,6 +112,7 @@ dependencies {
   testImplementation libs.purefunMonad
   testImplementation libs.purefunInstances
   testImplementation libs.gson
+  testImplementation libs.jsoniter
 }
 
 publishing {
